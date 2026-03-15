@@ -1,0 +1,52 @@
+{
+  "incident_id": "INC-2024-0847",
+  "severity": "SEV1",
+  "title": "Primary database cluster unresponsive — checkout service failing",
+  "alerts": [
+    {
+      "name": "db_connection_pool_exhausted",
+      "fired_at": "2024-03-14T02:31:05Z",
+      "threshold": "connections > 500",
+      "current_value": 512,
+      "service": "postgres-primary"
+    },
+    {
+      "name": "checkout_error_rate_high",
+      "fired_at": "2024-03-14T02:31:22Z",
+      "threshold": "error_rate > 5%",
+      "current_value": "73%",
+      "service": "checkout-api"
+    },
+    {
+      "name": "p99_latency_critical",
+      "fired_at": "2024-03-14T02:31:45Z",
+      "threshold": "p99 > 2000ms",
+      "current_value": "8400ms",
+      "service": "checkout-api"
+    }
+  ],
+  "logs": [
+    "2024-03-14T02:30:58Z ERROR [postgres-primary] FATAL: remaining connection slots are reserved for non-replication superuser connections",
+    "2024-03-14T02:31:03Z ERROR [checkout-api] pq: sorry, too many clients already (pool_size=500, waiting=47)",
+    "2024-03-14T02:31:03Z ERROR [checkout-api] Failed to acquire DB connection after 30s timeout — order_id=ord_9x2kp",
+    "2024-03-14T02:31:10Z WARN  [pgbouncer] pool stats: cl_active=498 cl_waiting=89 sv_active=500 sv_idle=0",
+    "2024-03-14T02:31:15Z ERROR [checkout-api] PaymentProcessor.charge() failed: DB unavailable — order_id=ord_9x2kp",
+    "2024-03-14T02:31:18Z ERROR [inventory-service] StockReservation failed: connection timeout after 5000ms",
+    "2024-03-14T02:31:30Z CRIT  [alertmanager] PagerDuty notification sent to on-call: db-connection-exhaustion",
+    "2024-03-14T02:32:01Z INFO  [runbook-bot] Runbook RB-DB-001 auto-attached to incident INC-2024-0847",
+    "2024-03-14T02:32:45Z ERROR [checkout-api] Circuit breaker OPEN for postgres-primary after 50 consecutive failures",
+    "2024-03-14T02:33:10Z WARN  [replica-1] Replication lag: 847ms (threshold: 500ms)"
+  ],
+  "metrics": {
+    "db_active_connections": 512,
+    "db_max_connections": 500,
+    "db_connection_wait_ms_p99": 28400,
+    "checkout_error_rate_pct": 73.2,
+    "checkout_requests_per_sec": 340,
+    "checkout_p99_latency_ms": 8400,
+    "pgbouncer_cl_waiting": 89,
+    "replica_lag_ms": 847,
+    "revenue_impact_per_minute_usd": 12400
+  },
+  "runbook": "RB-DB-001: PostgreSQL Connection Exhaustion\n\n1. IMMEDIATE: Check pg_stat_activity for long-running queries blocking connections.\n   Query: SELECT pid, now()-query_start AS duration, query, state FROM pg_stat_activity WHERE state != 'idle' ORDER BY duration DESC LIMIT 20;\n\n2. KILL idle-in-transaction sessions older than 5 minutes:\n   SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE state = 'idle in transaction' AND now()-state_change > interval '5 minutes';\n\n3. If connection pool still exhausted, restart PgBouncer:\n   sudo systemctl restart pgbouncer\n\n4. If issue persists, failover to replica:\n   kubectl exec -it postgres-primary -- pg_ctl promote\n   Update APPLICATION_DB_HOST in ConfigMap to replica endpoint.\n\n5. Post-mitigation: increase max_connections in postgresql.conf and reload.\n   Notify #database-team for permanent fix.\n\nEscalation: Page #database-team if unresolved after 10 minutes."
+}

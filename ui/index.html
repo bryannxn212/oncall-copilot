@@ -1,0 +1,533 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>On-Call Copilot</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg: #0d1117;
+      --surface: #161b22;
+      --border: #30363d;
+      --accent: #238636;
+      --accent-hover: #2ea043;
+      --text: #e6edf3;
+      --text-muted: #8b949e;
+      --red: #da3633;
+      --yellow: #d29922;
+      --blue: #58a6ff;
+      --green: #3fb950;
+      --purple: #a371f7;
+      --font-mono: 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;
+    }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+
+    header {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 16px 24px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    header h1 {
+      font-size: 18px;
+      font-weight: 600;
+    }
+
+    .badge {
+      font-size: 11px;
+      padding: 2px 8px;
+      border-radius: 12px;
+      background: #1f6feb33;
+      color: var(--blue);
+      border: 1px solid #1f6feb66;
+    }
+
+    main {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 400px 1fr;
+      gap: 0;
+      max-height: calc(100vh - 57px);
+    }
+
+    .input-panel {
+      background: var(--surface);
+      border-right: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      padding: 20px;
+      gap: 12px;
+      overflow-y: auto;
+    }
+
+    .input-panel label {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-muted);
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+
+    textarea {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      color: var(--text);
+      font-family: var(--font-mono);
+      font-size: 11px;
+      line-height: 1.6;
+      padding: 12px;
+      resize: vertical;
+      flex: 1;
+      min-height: 300px;
+      outline: none;
+      transition: border-color 0.15s;
+    }
+
+    textarea:focus { border-color: var(--blue); }
+
+    button {
+      background: var(--accent);
+      border: none;
+      border-radius: 6px;
+      color: #fff;
+      cursor: pointer;
+      font-size: 14px;
+      font-weight: 600;
+      padding: 10px 16px;
+      transition: background 0.15s;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+    }
+
+    button:hover:not(:disabled) { background: var(--accent-hover); }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+
+    .output-panel {
+      padding: 20px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .status-bar {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      font-size: 13px;
+      color: var(--text-muted);
+      min-height: 24px;
+    }
+
+    .status-bar .latency {
+      font-family: var(--font-mono);
+      color: var(--green);
+      font-size: 12px;
+    }
+
+    .spinner {
+      width: 14px;
+      height: 14px;
+      border: 2px solid var(--border);
+      border-top-color: var(--blue);
+      border-radius: 50%;
+      animation: spin 0.7s linear infinite;
+    }
+
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    .agent-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+    }
+
+    .agent-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      overflow: hidden;
+    }
+
+    .agent-card-header {
+      padding: 10px 14px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      border-bottom: 1px solid var(--border);
+      font-size: 13px;
+      font-weight: 600;
+    }
+
+    .agent-card-header .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+    }
+
+    .agent-card-body {
+      padding: 14px;
+      font-size: 12px;
+      line-height: 1.7;
+    }
+
+    .empty-state {
+      color: var(--text-muted);
+      font-style: italic;
+    }
+
+    .field { margin-bottom: 10px; }
+    .field-label {
+      font-size: 10px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      color: var(--text-muted);
+      margin-bottom: 3px;
+    }
+    .field-value { color: var(--text); }
+
+    .tag {
+      display: inline-block;
+      padding: 1px 8px;
+      border-radius: 10px;
+      font-size: 11px;
+      font-weight: 600;
+    }
+
+    .tag-p0, .tag-sev1 { background: #da363333; color: #ff7b72; border: 1px solid #da363366; }
+    .tag-p1, .tag-sev2 { background: #d2992233; color: #e3b341; border: 1px solid #d2992266; }
+    .tag-p2, .tag-sev3 { background: #1f6feb33; color: var(--blue); border: 1px solid #1f6feb66; }
+    .tag-p3, .tag-sev4 { background: #23863633; color: var(--green); border: 1px solid #23863666; }
+    .tag-ongoing { background: #da363333; color: #ff7b72; border: 1px solid #da363366; }
+    .tag-mitigated { background: #d2992233; color: #e3b341; border: 1px solid #d2992266; }
+    .tag-resolved { background: #23863633; color: var(--green); border: 1px solid #23863666; }
+
+    .pill-list { display: flex; flex-wrap: wrap; gap: 4px; }
+
+    ol.action-list { padding-left: 16px; }
+    ol.action-list li { margin-bottom: 4px; }
+
+    .slack-block {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-left: 3px solid #4a154b;
+      border-radius: 4px;
+      padding: 10px 12px;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      white-space: pre-wrap;
+    }
+
+    .timeline {
+      border-left: 2px solid var(--border);
+      padding-left: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .timeline-item { position: relative; }
+    .timeline-item::before {
+      content: '';
+      position: absolute;
+      left: -17px;
+      top: 5px;
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--blue);
+    }
+
+    .timeline-time {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      color: var(--text-muted);
+    }
+
+    .error-bar {
+      background: #da363322;
+      border: 1px solid #da363366;
+      border-radius: 6px;
+      padding: 10px 14px;
+      font-size: 12px;
+      color: #ff7b72;
+    }
+
+    .confidence-bar {
+      height: 4px;
+      background: var(--border);
+      border-radius: 2px;
+      overflow: hidden;
+      margin-top: 4px;
+    }
+
+    .confidence-fill {
+      height: 100%;
+      border-radius: 2px;
+      background: linear-gradient(90deg, var(--green), var(--blue));
+      transition: width 0.5s ease;
+    }
+  </style>
+</head>
+<body>
+
+<header>
+  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#58a6ff" stroke-width="2">
+    <path d="M22 12h-4l-3 9L9 3l-3 9H2"/>
+  </svg>
+  <h1>On-Call Copilot</h1>
+  <span class="badge">Anthropic SDK</span>
+</header>
+
+<main>
+  <div class="input-panel">
+    <label>Incident Payload (JSON)</label>
+    <textarea id="incident-input" spellcheck="false"></textarea>
+    <button id="process-btn" onclick="processIncident()">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+        <polygon points="5,3 19,12 5,21"/>
+      </svg>
+      Process Incident
+    </button>
+  </div>
+
+  <div class="output-panel">
+    <div class="status-bar" id="status-bar">
+      <span>Ready — paste an incident payload and click Process.</span>
+    </div>
+    <div id="output"></div>
+  </div>
+</main>
+
+<script>
+const SAMPLE_INCIDENT_URL = '/examples/sample_incident.json';
+
+async function loadSample() {
+  try {
+    const res = await fetch(SAMPLE_INCIDENT_URL);
+    const json = await res.json();
+    document.getElementById('incident-input').value = JSON.stringify(json, null, 2);
+  } catch {
+    // Fallback minimal sample
+    document.getElementById('incident-input').value = JSON.stringify({
+      incident_id: "INC-2024-0001",
+      severity: "SEV2",
+      title: "API gateway returning 502 errors",
+      alerts: [{ name: "api_error_rate_high", fired_at: new Date().toISOString(), threshold: "error_rate > 5%", current_value: "42%", service: "api-gateway" }],
+      logs: ["ERROR [api-gateway] upstream connect error — backend=app-server-3"],
+      metrics: { error_rate_pct: 42, p99_latency_ms: 4200 },
+      runbook: "Check upstream health. Drain and restart affected backend pods."
+    }, null, 2);
+  }
+}
+
+function setStatus(msg, loading = false) {
+  const bar = document.getElementById('status-bar');
+  bar.innerHTML = loading
+    ? `<div class="spinner"></div><span>${msg}</span>`
+    : `<span>${msg}</span>`;
+}
+
+function tag(text, cls) {
+  return `<span class="tag tag-${cls.toLowerCase()}">${text}</span>`;
+}
+
+function renderTriage(t) {
+  if (!t) return '<p class="empty-state">No triage data</p>';
+  const pClass = (t.priority || 'P3').toLowerCase();
+  const confPct = Math.round((t.confidence || 0) * 100);
+  return `
+    <div class="field">
+      <div class="field-label">Root Cause</div>
+      <div class="field-value">${escHtml(t.root_cause || '—')}</div>
+    </div>
+    <div class="field">
+      <div class="field-label">Priority &amp; Confidence</div>
+      <div style="display:flex;align-items:center;gap:8px;margin-bottom:4px">
+        ${tag(t.priority || '—', pClass)}
+        <span style="font-size:11px;color:var(--text-muted)">${confPct}% confidence</span>
+      </div>
+      <div class="confidence-bar"><div class="confidence-fill" style="width:${confPct}%"></div></div>
+    </div>
+    <div class="field">
+      <div class="field-label">Immediate Actions</div>
+      <ol class="action-list">${(t.actions || []).map(a => `<li>${escHtml(a)}</li>`).join('')}</ol>
+    </div>
+    <div class="field">
+      <div class="field-label">Runbook Alignment</div>
+      <div class="field-value">${escHtml(t.runbook_alignment || '—')}</div>
+    </div>`;
+}
+
+function renderSummary(s) {
+  if (!s) return '<p class="empty-state">No summary data</p>';
+  const st = (s.status || 'ONGOING');
+  return `
+    <div class="field">
+      <div class="field-label">Status</div>
+      ${tag(st, st.toLowerCase())}
+    </div>
+    <div class="field">
+      <div class="field-label">Narrative</div>
+      <div class="field-value">${escHtml(s.narrative || '—')}</div>
+    </div>
+    <div class="field">
+      <div class="field-label">Affected Systems</div>
+      <div class="pill-list">${(s.affected_systems || []).map(sys => `<span class="tag tag-p2">${escHtml(sys)}</span>`).join('')}</div>
+    </div>
+    <div class="field">
+      <div class="field-label">Duration Estimate</div>
+      <div class="field-value">${escHtml(s.duration_estimate || '—')}</div>
+    </div>`;
+}
+
+function renderComms(c) {
+  if (!c) return '<p class="empty-state">No comms data</p>';
+  return `
+    <div class="field">
+      <div class="field-label">Slack Update (#incidents)</div>
+      <div class="slack-block">${escHtml(c.slack_update || '—')}</div>
+    </div>
+    <div class="field">
+      <div class="field-label">Stakeholder Brief</div>
+      <div class="field-value">${escHtml(c.stakeholder_brief || '—')}</div>
+    </div>`;
+}
+
+function renderPIR(p) {
+  if (!p) return '<p class="empty-state">No PIR data</p>';
+  return `
+    <div class="field">
+      <div class="field-label">Timeline</div>
+      <div class="timeline">
+        ${(p.timeline || []).map(e => `
+          <div class="timeline-item">
+            <div class="timeline-time">${escHtml(e.time || '')}</div>
+            <div class="field-value">${escHtml(e.event || '')}</div>
+          </div>`).join('')}
+      </div>
+    </div>
+    <div class="field">
+      <div class="field-label">Customer Impact</div>
+      <div class="field-value">${escHtml(p.customer_impact || '—')}</div>
+    </div>
+    <div class="field">
+      <div class="field-label">Prevention Actions</div>
+      <ol class="action-list">${(p.prevention_actions || []).map(a => `<li>${escHtml(a)}</li>`).join('')}</ol>
+    </div>
+    <div class="field">
+      <div class="field-label">Lessons Learned</div>
+      <div class="field-value">${escHtml(p.lessons_learned || '—')}</div>
+    </div>`;
+}
+
+function escHtml(str) {
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+async function processIncident() {
+  const btn = document.getElementById('process-btn');
+  const input = document.getElementById('incident-input').value.trim();
+  const output = document.getElementById('output');
+
+  let payload;
+  try {
+    payload = JSON.parse(input);
+  } catch (e) {
+    setStatus('Invalid JSON — please fix the payload.');
+    return;
+  }
+
+  btn.disabled = true;
+  setStatus('Running 4 agents in parallel…', true);
+  output.innerHTML = '';
+
+  const t0 = performance.now();
+
+  try {
+    const res = await fetch('/process', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+
+    if (!res.ok) {
+      const err = await res.text();
+      throw new Error(`HTTP ${res.status}: ${err}`);
+    }
+
+    const data = await res.json();
+    const elapsed = ((performance.now() - t0) / 1000).toFixed(2);
+
+    const errorsHtml = (data.errors || []).length
+      ? `<div class="error-bar">⚠ Partial results — some agents failed: ${escHtml(data.errors.join('; '))}</div>`
+      : '';
+
+    output.innerHTML = `
+      ${errorsHtml}
+      <div class="agent-grid">
+        <div class="agent-card">
+          <div class="agent-card-header">
+            <div class="dot" style="background:#ff7b72"></div>
+            Triage Agent
+          </div>
+          <div class="agent-card-body">${renderTriage(data.triage)}</div>
+        </div>
+        <div class="agent-card">
+          <div class="agent-card-header">
+            <div class="dot" style="background:#58a6ff"></div>
+            Summary Agent
+          </div>
+          <div class="agent-card-body">${renderSummary(data.summary)}</div>
+        </div>
+        <div class="agent-card">
+          <div class="agent-card-header">
+            <div class="dot" style="background:#a371f7"></div>
+            Comms Agent
+          </div>
+          <div class="agent-card-body">${renderComms(data.comms)}</div>
+        </div>
+        <div class="agent-card">
+          <div class="agent-card-header">
+            <div class="dot" style="background:#3fb950"></div>
+            PIR Agent
+          </div>
+          <div class="agent-card-body">${renderPIR(data.pir)}</div>
+        </div>
+      </div>`;
+
+    setStatus(`Completed in <span class="latency">${elapsed}s</span> — incident ${escHtml(data.incident_id)}`);
+  } catch (err) {
+    setStatus(`Error: ${escHtml(err.message)}`);
+    output.innerHTML = `<div class="error-bar">${escHtml(err.message)}</div>`;
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+// Load sample on startup
+loadSample();
+</script>
+</body>
+</html>
